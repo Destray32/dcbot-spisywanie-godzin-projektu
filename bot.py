@@ -78,7 +78,12 @@ class SimpleReportBot(commands.Bot):
 
     async def setup_hook(self):
         # rejestrujemy slash commands globalnie
-        await self.tree.sync()
+        print("Synchronizacja slash commands...")
+        try:
+            synced = await self.tree.sync()
+            print(f"Zsynchronizowano {len(synced)} komend")
+        except Exception as e:
+            print(f"Błąd synchronizacji: {e}")
 
 bot = SimpleReportBot()
 
@@ -196,6 +201,85 @@ async def raport(interaction: discord.Interaction, od: Optional[str] = None, do:
 
     filename = f"raport_{channel.name}_{(od or 'ALL')}_{(do or 'ALL')}.xlsx".replace(" ", "_")
     await interaction.followup.send(content=f"Gotowy raport dla **#{channel.name}** ✅", file=discord.File(fp=output, filename=filename))
+
+@bot.tree.command(name="wpis", description="Dodaj wpis godzin w poprawnym formacie")
+@app_commands.describe(
+    czas="Czas pracy (np. 2h30m, 1.5h, 90m)",
+    data="Data (YYYY-MM-DD) - opcjonalnie, domyślnie dzisiaj",
+    tag="Tag zadania (np. #backend, #frontend) - opcjonalnie", 
+    opis="Opis wykonanej pracy - opcjonalnie"
+)
+async def wpis(
+    interaction: discord.Interaction, 
+    czas: str,
+    data: Optional[str] = None,
+    tag: Optional[str] = None, 
+    opis: Optional[str] = None
+):
+    # Walidacja czasu
+    if not re.search(r'\d+(?:[.,]\d+)?h|\d+m', czas.lower()):
+        await interaction.response.send_message(
+            "❌ **Niepoprawny format czasu!**\n"
+            "Przykłady poprawnych formatów:\n"
+            "• `2h30m` - 2 godziny 30 minut\n"
+            "• `1.5h` - 1,5 godziny\n" 
+            "• `90m` - 90 minut\n"
+            "• `2h` - 2 godziny",
+            ephemeral=True
+        )
+        return
+    
+    # Walidacja daty jeśli podana
+    parsed_date = None
+    if data:
+        parsed_date = _parse_date(data)
+        if not parsed_date:
+            await interaction.response.send_message(
+                "❌ **Niepoprawny format daty!**\n"
+                "Użyj formatu: `YYYY-MM-DD` (np. 2025-08-28)",
+                ephemeral=True
+            )
+            return
+    
+    # Walidacja tagu
+    if tag and not tag.startswith('#'):
+        tag = f"#{tag}"
+    
+    # Budowanie wpisu
+    entry_parts = []
+    
+    # Data
+    if parsed_date:
+        entry_parts.append(f"[{parsed_date.isoformat()}]")
+    
+    # Tag
+    if tag:
+        entry_parts.append(f"{tag} |")
+    
+    # Czas (zawsze wymagany)
+    entry_parts.append(czas)
+    
+    # Opis
+    if opis:
+        entry_parts.append(f"| {opis}")
+    
+    # Składanie wpisu
+    final_entry = " ".join(entry_parts)
+    
+    # Testowanie czy wpis jest poprawny
+    test_entry = parse_entry(final_entry, datetime.now())
+    if not test_entry:
+        await interaction.response.send_message(
+            "❌ **Błąd w tworzeniu wpisu!** Spróbuj ponownie.",
+            ephemeral=True
+        )
+        return
+    
+    # Wysłanie wpisu na kanał
+    await interaction.response.send_message(
+        f"✅ **Oczekiwany format**\n```{final_entry}```\n",
+        ephemeral=True
+    )
 
 def main():
     token = os.getenv("DISCORD_TOKEN")
